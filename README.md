@@ -155,7 +155,7 @@ See detailed engineering docs: [Architecture](docs/architecture.md) · [ADRs](do
 
 ## Design Decisions & Limitations
 
-- **Static Python `@tool` AST inspection:** Parses `@tool` Python functions with `ast.parse()` so repositories are audited with zero arbitrary code execution; dynamically constructed Pydantic models at runtime should be exported to JSON before scanning.
+- **Static Python inspection** uses `ast.parse()` to find functions decorated with `@tool`, `@function_tool` or `@tool_plain` without executing the file. The scanner matches the last name in a decorator, so `@agent.tool_plain` and `@function_tool(...)` also work. Export dynamically constructed Pydantic models to JSON before scanning.
 - **Zero runtime dependencies:** Uses Python 3.10+ stdlib (`argparse`, `ast`, `json`) so CI and `pre-commit` run cleanly offline; token counts use a deterministic character heuristic (`~3.8` chars/token) rather than bundling provider-specific tokenizers.
 - **Targeted `normalize` rules:** Resolves internal `#/$defs` / `#/definitions` references before transforming schemas into `openai-strict`, `gemini`, `claude`, or `mcp` envelopes.
 

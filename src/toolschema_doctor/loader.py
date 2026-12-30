@@ -9,6 +9,8 @@ from typing import Any
 
 from toolschema_doctor.models import Diagnostic, ToolSpec
 
+_TOOL_DECORATORS = {"tool", "function_tool", "tool_plain"}
+
 _IGNORED_DIRS = {
     ".git",
     ".hg",
@@ -321,15 +323,14 @@ def _decorator_names(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
 
 
 def load_tools_from_python(path: Path) -> list[ToolSpec]:
-    """Statically extract decorated ``@tool`` functions from a Python file via AST."""
+    """Statically extract functions decorated with @tool, @function_tool or @tool_plain."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     tools: list[ToolSpec] = []
 
     for node in ast.walk(tree):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             continue
-        decs = _decorator_names(node)
-        if "tool" not in decs:
+        if _TOOL_DECORATORS.isdisjoint(_decorator_names(node)):
             continue
 
         args = node.args.posonlyargs + node.args.args

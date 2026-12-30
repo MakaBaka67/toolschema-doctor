@@ -12,11 +12,27 @@ from toolschema_doctor.loader import load_tools_from_python
 from toolschema_doctor.models import AuditReport, Diagnostic
 
 
-def test_load_tools_from_python_ast_extracts_types_without_import(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        "tool",
+        "function_tool",
+        "function_tool(strict_mode=False)",
+        "tool_plain",
+        "agent.tool_plain",
+        "agent.tool_plain()",
+    ],
+)
+def test_load_tools_from_python_ast_extracts_types_without_import(
+    tmp_path: Path, decorator: str
+) -> None:
     py_file = tmp_path / "agent_tools.py"
     py_file.write_text(
         "raise RuntimeError('should never execute at audit time')\n\n"
-        "@tool\n"
+        "def helper(): pass\n\n"
+        "@other_tool\n"
+        "def unrelated(): pass\n\n"
+        f"@{decorator}\n"
         "def query_metrics(service: str, limit: int = 20, tags: list[str] | None = None) -> dict:\n"
         '    """Query latency metrics for a microservice."""\n'
         "    return {}\n",
