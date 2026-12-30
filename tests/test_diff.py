@@ -111,6 +111,54 @@ def test_diff_allows_additive_optional_changes_and_widening() -> None:
     assert any(c.code == "TSD109" for c in changes)
 
 
+def test_cli_diff_sarif_locations_and_direction(tmp_path: Path, capsys, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    schema = {"type": "object", "properties": {}}
+    baseline = [{"name": name, "inputSchema": schema} for name in ("old", "removed")]
+    Path("previous.json").write_text(json.dumps(baseline), encoding="utf-8")
+    Path("new tools.py").write_text("@tool\ndef search():\n    pass\n", encoding="utf-8")
+    args = ["diff", "previous.json", "new tools.py", "--format", "sarif", "--direction", "output"]
+    assert main(args) == 1
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["version"] == "2.1.0"
+    run = doc["runs"][0]
+    assert run["tool"]["driver"]["name"] == "toolschema-doctor"
+    assert sorted(r["id"] for r in run["tool"]["driver"]["rules"]) == ["TSD101", "TSD108"]
+    assert [(r["ruleId"], r["level"]) for r in run["results"]] == [
+        ("TSD101", "error"), ("TSD101", "error"), ("TSD108", "note")
+    ]
+    for result in run["results"]:
+        assert result["properties"]["direction"] == "output"
+        location = result["locations"][0]["physicalLocation"]
+        if result["ruleId"] == "TSD101":
+            assert location["artifactLocation"]["uri"] == "previous.json"
+        else:
+            assert location["artifactLocation"]["uri"] == "new%20tools.py"
+            assert location["region"]["startLine"] == 2
+
+
+def test_cli_diff_sarif_clean_and_inconclusive(tmp_path: Path, capsys) -> None:
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    tool = {"name": "read", "inputSchema": {"type": "object", "properties": {}}}
+    old.write_text(json.dumps(tool), encoding="utf-8")
+    new.write_text(json.dumps(tool), encoding="utf-8")
+    args = ["diff", str(old), str(new), "--format", "sarif", "--on-inconclusive", "fail"]
+    assert main(args) == 0
+    run = json.loads(capsys.readouterr().out)["runs"][0]
+    assert run["results"] == []
+    assert run["properties"]["direction"] == "input"
+
+    tool["inputSchema"]["allOf"] = [{"type": "object"}]
+    new.write_text(json.dumps([tool]), encoding="utf-8")
+    assert main(args) == 3
+    results = json.loads(capsys.readouterr().out)["runs"][0]["results"]
+    finding = next(r for r in results if r["ruleId"] == "TSD110")
+    assert finding["level"] == "warning"
+    assert finding["properties"]["direction"] == "input"
+    location = finding["locations"][0]["physicalLocation"]
+    assert location["artifactLocation"]["uri"] == new.as_uri()
+
+
 def test_cli_diff_reports_text_json_and_github_annotations(tmp_path: Path, capsys) -> None:
     v1 = tmp_path / "v1.json"
     v2 = tmp_path / "v2.json"
@@ -351,6 +399,25 @@ def test_cli_diff_direction_output_and_json_summary(tmp_path: Path, capsys) -> N
     assert payload["summary"]["direction"] == "output"
     codes = {c["code"] for c in payload["changes"] if c["severity"] == "breaking"}
     assert {"TSD103", "TSD104", "TSD105"}.issubset(codes)
+
+
+def test_payment_examples_in_both_directions(capsys) -> None:
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    before = str(examples / "payment-before.json")
+    after = str(examples / "payment-after.json")
+
+    assert main(["diff", before, after, "--direction", "input"]) == 0
+    assert main(["diff", before, before, "--direction", "output"]) == 0
+    capsys.readouterr()
+
+    assert main(["diff", before, after, "--direction", "output", "--format", "json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["summary"]["breaking"] == 2
+    breaking = [c for c in report["changes"] if c["severity"] == "breaking"]
+    assert {(c["code"], c["json_path"]) for c in breaking} == {
+        ("TSD104", "$.properties.amount.type"),
+        ("TSD105", "$.properties.status.enum"),
+    }
 
 
 def test_enum_added_to_unrestricted_string() -> None:

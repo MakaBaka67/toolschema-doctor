@@ -1,0 +1,13 @@
+{
+  "name": "payment",
+  "description": "Describe a payment in US dollars.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "amount": { "type": "integer", "description": "Payment amount in dollars." },
+      "status": { "type": "string", "enum": ["pending", "paid"], "description": "Payment status." }
+    },
+    "required": ["amount", "status"],
+    "additionalProperties": false
+  }
+}

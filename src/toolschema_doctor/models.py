@@ -139,19 +139,26 @@ class AuditReport:
                 }
             )
 
-        return {
-            "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
-            "version": "2.1.0",
-            "runs": [
-                {
-                    "tool": {
-                        "driver": {
-                            "name": "toolschema-doctor",
-                            "informationUri": "https://github.com/anjalisrgi/toolschema-doctor",
-                            "rules": list(rules.values()),
-                        }
-                    },
-                    "results": results,
-                }
-            ],
-        }
+        return _sarif_document(rules, results)
+
+
+def _sarif_document(
+    rules: dict[str, dict[str, Any]], results: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Use the same SARIF version and tool identity for check and diff."""
+    return {
+        "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "toolschema-doctor",
+                        "informationUri": "https://github.com/anjalisrgi/toolschema-doctor",
+                        "rules": list(rules.values()),
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }

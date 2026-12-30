@@ -155,7 +155,7 @@ See detailed engineering docs: [Architecture](docs/architecture.md) · [ADRs](do
 
 ## Design Decisions & Limitations
 
-- **Static Python `@tool` AST inspection:** Parses `@tool` Python functions with `ast.parse()` so repositories are audited with zero arbitrary code execution; dynamically constructed Pydantic models at runtime should be exported to JSON before scanning.
+- **Static Python inspection** uses `ast.parse()` to find functions decorated with `@tool`, `@function_tool` or `@tool_plain` without executing the file. The scanner matches the last name in a decorator, so `@agent.tool_plain` and `@function_tool(...)` also work. Export dynamically constructed Pydantic models to JSON before scanning.
 - **Zero runtime dependencies:** Uses Python 3.10+ stdlib (`argparse`, `ast`, `json`) so CI and `pre-commit` run cleanly offline; token counts use a deterministic character heuristic (`~3.8` chars/token) rather than bundling provider-specific tokenizers.
 - **Targeted `normalize` rules:** Resolves internal `#/$defs` / `#/definitions` references before transforming schemas into `openai-strict`, `gemini`, `claude`, or `mcp` envelopes.
 
@@ -240,7 +240,28 @@ Compare a released baseline against a PR candidate explicitly in `input` (caller
 ```bash
 toolschema-doctor diff v1_tools.json v2_tools.json --direction input --on-inconclusive fail
 toolschema-doctor diff v1_tools.json v2_tools.json --direction output --format github --strict
+toolschema-doctor diff v1_tools.json v2_tools.json --format sarif > changes.sarif
 ```
+
+#### What if a payment tool adds `refunded`?
+
+An old caller sends `{"amount": 12, "status": "paid"}`. The new version still accepts it.
+But what happens when that caller gets back `{"amount": 12.50, "status": "refunded"}`?
+It expects whole dollars and only knows about `pending` and `paid`.
+
+Run both checks from the repo root. Keep the files in the same order.
+The CLI compares the same `inputSchema` in both runs. The direction tells it
+whether the tool accepts those values or returns them.
+
+```sh
+toolschema-doctor diff examples/payment-before.json examples/payment-after.json --direction input
+toolschema-doctor diff examples/payment-before.json examples/payment-after.json --direction output
+```
+
+| Change | Input (exit 0) | Output (exit 1) |
+| --- | --- | --- |
+| `amount` changes from `integer` to `number` | Every integer still works | `TSD104` flags the new possibility of fractional dollars |
+| `status` adds `refunded` | Both original values still work | `TSD105` flags a value the caller may not handle |
 
 ### 5. Analyze cross-provider migration readiness & replay traces (`migrate`)
 

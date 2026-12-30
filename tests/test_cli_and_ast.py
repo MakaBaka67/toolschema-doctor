@@ -7,15 +7,32 @@ from pathlib import Path
 
 import pytest
 
-from toolschema_doctor.cli import main
+from toolschema_doctor.cli import _format_github, _source_file, main
 from toolschema_doctor.loader import load_tools_from_python
+from toolschema_doctor.models import AuditReport, Diagnostic
 
 
-def test_load_tools_from_python_ast_extracts_types_without_import(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "decorator",
+    [
+        "tool",
+        "function_tool",
+        "function_tool(strict_mode=False)",
+        "tool_plain",
+        "agent.tool_plain",
+        "agent.tool_plain()",
+    ],
+)
+def test_load_tools_from_python_ast_extracts_types_without_import(
+    tmp_path: Path, decorator: str
+) -> None:
     py_file = tmp_path / "agent_tools.py"
     py_file.write_text(
         "raise RuntimeError('should never execute at audit time')\n\n"
-        "@tool\n"
+        "def helper(): pass\n\n"
+        "@other_tool\n"
+        "def unrelated(): pass\n\n"
+        f"@{decorator}\n"
         "def query_metrics(service: str, limit: int = 20, tags: list[str] | None = None) -> dict:\n"
         '    """Query latency metrics for a microservice."""\n'
         "    return {}\n",
@@ -84,6 +101,71 @@ def test_cli_check_normalize_and_budget_end_to_end(tmp_path: Path, capsys) -> No
 
     # Bad target option returns exit code 2
     assert main(["check", str(out_file), "--targets", "invalid-provider"]) == 2
+
+
+def test_source_file_preserves_windows_drive_letter() -> None:
+    assert _source_file(r"C:\repo\tools.json:12") == r"C:\repo\tools.json"
+    assert _source_file(r"C:\repo\tools.json") == r"C:\repo\tools.json"
+    assert _source_file("src/tools.py:42") == "src/tools.py"
+    assert _source_file("tools.json") == "tools.json"
+    assert _source_file("<toolset>") == "<toolset>"
+
+
+def test_format_github_keeps_windows_path() -> None:
+    report = AuditReport(
+        diagnostics=[
+            Diagnostic(
+                code="TSD001",
+                severity="error",
+                target="mcp",
+                tool_name="demo",
+                json_path="$",
+                message="broken",
+                source=r"C:\repo\tools.json:12",
+            )
+        ]
+    )
+    assert _format_github(report).startswith(r"::error file=C:\repo\tools.json::")
+
+
+def test_invalid_cli_options_across_subcommands(tmp_path: Path) -> None:
+    in_file = tmp_path / "tools.json"
+    in_file.write_text('{"tools": []}', encoding="utf-8")
+    # argparse choices reject an unknown normalize target.
+    with pytest.raises(SystemExit) as excinfo:
+        main(["normalize", str(in_file), "--target", "invalid-provider"])
+    assert excinfo.value.code == 2
+    # diff validates --targets the same way check does.
+    assert main(["diff", str(in_file), str(in_file), "--targets", "invalid-provider"]) == 2
+    # migrate rejects unknown providers.
+    assert (
+        main(
+            [
+                "migrate",
+                "--from",
+                "invalid-provider",
+                "--to",
+                "mcp",
+                "--tools",
+                str(in_file),
+            ]
+        )
+        == 2
+    )
+    assert (
+        main(
+            [
+                "migrate",
+                "--from",
+                "mcp",
+                "--to",
+                "invalid-provider",
+                "--tools",
+                str(in_file),
+            ]
+        )
+        == 2
+    )
 
 
 @pytest.mark.parametrize(
